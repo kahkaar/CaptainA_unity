@@ -128,7 +128,7 @@ class FakeServerTest(unittest.TestCase):
 
     def test_second_onboarding_conflicts(self):
         path = f"{API}/onboarding"
-        self.assertEqual(self.form("POST", path, {"guid": "g"})[0], 200)
+        self.assertEqual(self.form("POST", path, {"guid": "g"})[0], 201)
         self.assertEqual(self.form("POST", path, {"guid": "g"})[0], 409)
 
     def test_strict_users_refuses_unknown_guid(self):
@@ -186,19 +186,35 @@ class FakeServerTest(unittest.TestCase):
             422,
         )
 
-    def test_delete_needs_the_key_and_returns_no_body(self):
-        self.form("POST", f"{API}/onboarding", {"guid": "g"})
+    def test_delete_needs_the_token_and_returns_no_body(self):
         path = f"{API}/users"
-        self.assertEqual(self.form("DELETE", path, {"guid": "g"}, {"X-Delete-Key": "wrong"})[0], 403)
-        self.assertEqual(
-            self.form("DELETE", path, {"guid": "g"}, {"X-Delete-Key": "fake-delete-key"}),
-            (204, None),
-        )
-        self.assertEqual(self.form("POST", f"{API}/onboarding", {"guid": "g"})[0], 200)
+        token = self.json("POST", f"{API}/onboarding", {"guid": "g"})[1]["token"]
+        bearer = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.json("DELETE", path, {"guid": "g"})[0], 403)
+        self.assertEqual(self.json("DELETE", path, {"guid": "g"}, {"Authorization": "Bearer wrong"})[0], 403)
+        self.assertEqual(self.json("DELETE", path, {"guid": "g"}, bearer), (204, None))
+        # A retry, as when the first reply is lost.
+        self.assertEqual(self.json("DELETE", path, {"guid": "g"}, bearer), (204, None))
+        self.assertEqual(self.json("POST", f"{API}/onboarding", {"guid": "g"})[0], 201)
+
+    def test_token_is_replaced_until_it_is_confirmed(self):
+        path = f"{API}/users/token"
+        lost = self.json("POST", f"{API}/onboarding", {"guid": "g"})[1]["token"]
+        status, result = self.json("POST", path, {"guid": "g"})
+        self.assertEqual(status, 201)
+
+        def confirm(token):
+            return self.json("POST", f"{path}/confirm", {"guid": "g"}, {"Authorization": f"Bearer {token}"})[0]
+
+        self.assertEqual(confirm(lost), 403)
+        self.assertEqual(confirm(result["token"]), 204)
+        self.assertEqual(confirm(result["token"]), 204)
+        status, result = self.json("POST", path, {"guid": "g"})
+        self.assertEqual((status, result["detail"]["type"]), (409, "TOKEN_ALREADY_CONFIRMED"))
 
     def test_json_bodies_follow_the_same_rules_as_forms(self):
         onboarding = {"guid": "g", "native_languages": 'Åland "quoted"\nline', "consent_accepted": 1}
-        self.assertEqual(self.json("POST", f"{API}/onboarding", onboarding)[0], 200)
+        self.assertEqual(self.json("POST", f"{API}/onboarding", onboarding)[0], 201)
         self.assertEqual(self.json("POST", f"{API}/onboarding", onboarding)[0], 409)
 
         self.assertEqual(self.json("PATCH", f"{API}/users/level", {"guid": "g", "cefr_level": "B1"})[0], 200)
@@ -214,13 +230,6 @@ class FakeServerTest(unittest.TestCase):
         scoped = {**general, "feedback_classification": "result_accuracy"}
         self.assertEqual(self.json("POST", path, scoped)[0], 422)
         self.assertEqual(self.json("POST", path, {**scoped, "assessment_id": 1})[0], 200)
-
-        path = f"{API}/users"
-        self.assertEqual(self.json("DELETE", path, {"guid": "g"}, {"X-Delete-Key": "wrong"})[0], 403)
-        self.assertEqual(
-            self.json("DELETE", path, {"guid": "g"}, {"X-Delete-Key": "fake-delete-key"}),
-            (204, None),
-        )
 
     def test_malformed_json_is_422(self):
         for body in (b"{", b"[]", b"guid=g", b"\xff"):

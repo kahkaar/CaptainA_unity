@@ -503,9 +503,8 @@ namespace SaySuomi.Legacy
                     uwr.SetRequestHeader(header.Key, header.Value);
                 }
 
-                // Required. The server compares this to its own key and answers 403 on a
-                // mismatch.
-                uwr.SetRequestHeader("X-Delete-Key", Secret.SERVER_DELETE_KEY);
+                // Required. The server answers 403 if this is not the user's token.
+                uwr.SetRequestHeader("Authorization", "Bearer " + Storage.ASAUser.Token);
 
                 yield return uwr.SendWebRequest();
 

@@ -11,6 +11,7 @@ import argparse
 import json
 import random
 import re
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 API = "/api/v1"
 LEVELS = ("A1", "A2", "B1", "B2", "C1_plus")
-# Route name: (method, path, the Secret.cs constant that holds its URL)
+# Route name: (method, path, the Secret.cs constant that holds its URL, or None)
 ROUTES = {
     "assess": ("POST", f"{API}/speech/assess", "ASA_URL"),
     "onboarding": ("POST", f"{API}/onboarding", "ASA_CONSENT_URL"),
@@ -27,11 +28,13 @@ ROUTES = {
     "level": ("PATCH", f"{API}/users/level", "ASA_SET_LEVEL_URL"),
     "events": ("POST", f"{API}/events", "ASA_EVENTS_URL"),
     "delete": ("DELETE", f"{API}/users", "DATA_DEL_REQUEST_URL"),
+    # The app builds these two from DATA_DEL_REQUEST_URL.
+    "token": ("POST", f"{API}/users/token", None),
+    "confirm": ("POST", f"{API}/users/token/confirm", None),
     "mdd": ("POST", "/asr_unity", "AUDIO_URL"),
     "number": ("POST", "/asr_number", "NUMBER_AUDIO_URL"),
 }
 ROUTE_NAMES = {(method, path): name for name, (method, path, _) in ROUTES.items()}
-DELETE_KEY = "fake-delete-key"
 RELEVANCE = ("on_topic", "partial", "off_topic", "none")
 PROFILES = ("ok", "top", "bottom", "insufficient", "cohort", "unavailable")
 
@@ -44,7 +47,7 @@ GENERAL_FEEDBACK = {"comparison_ui", "overall_experience"}
 
 ERROR_TYPES = {
     400: "BAD_REQUEST",
-    403: "FORBIDDEN",
+    403: "INVALID_TOKEN",
     404: "USER_NOT_FOUND",
     409: "CONFLICT",
     413: "PAYLOAD_TOO_LARGE",
@@ -58,10 +61,11 @@ ERROR_TYPES = {
 class ApiError(Exception):
     """A failed request, sent in the server's error format."""
 
-    def __init__(self, status, message):
+    def __init__(self, status, message, error_type=None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.type = error_type or ERROR_TYPES.get(status, "ERROR")
 
 
 class State:
@@ -201,6 +205,15 @@ def require_guid(fields):
     return guid
 
 
+def new_user(onboarded):
+    return {"level": "A2", "onboarded": onboarded, "token": None, "confirmed": False}
+
+
+def issue_token(user):
+    user["token"] = secrets.token_urlsafe(32)
+    return {"token": user["token"]}
+
+
 def require_user(state, fields):
     """Finds the user. Unknown guids are accepted unless --strict-users is on, so restarting
     this server, which forgets everyone, does not force every test device to onboard again."""
@@ -208,7 +221,7 @@ def require_user(state, fields):
     if guid not in state.users:
         if state.strict_users:
             raise ApiError(404, "No user with this guid.")
-        state.users[guid] = {"level": "A2", "onboarded": False}
+        state.users[guid] = new_user(onboarded=False)
     return state.users[guid]
 
 
@@ -283,8 +296,8 @@ def handle_onboarding(state, fields, files):
     if existing and existing["onboarded"]:
         raise ApiError(409, "This guid is already registered.")
 
-    state.users[guid] = {"level": "A2", "onboarded": True}
-    return 200, {"guid": guid, "status": "created"}
+    state.users[guid] = new_user(onboarded=True)
+    return 201, issue_token(state.users[guid])
 
 
 def handle_feedback(state, fields, files):
@@ -354,11 +367,33 @@ def handle_level(state, fields, files):
     return 200, {"cefr_level": level}
 
 
-def handle_delete(state, fields, files, delete_key):
-    if delete_key != DELETE_KEY:
-        raise ApiError(403, "X-Delete-Key did not match.")
-    state.users.pop(require_guid(fields), None)
+def handle_token(state, fields, files):
+    user = require_user(state, fields)
+    if user["confirmed"]:
+        raise ApiError(409, "This user already has a token.", "TOKEN_ALREADY_CONFIRMED")
+    return 201, issue_token(user)
+
+
+def handle_confirm(state, fields, authorization):
+    user = state.users.get(require_guid(fields))
+    if user is None or not has_token(user, authorization):
+        raise ApiError(403, "Invalid token")
+    user["confirmed"] = True
     return 204, None
+
+
+def handle_delete(state, fields, authorization):
+    guid = require_guid(fields)
+    user = state.users.get(guid)
+    # An unknown user is already gone, so a retried deletion succeeds.
+    if user is not None and not has_token(user, authorization):
+        raise ApiError(403, "Invalid token")
+    state.users.pop(guid, None)
+    return 204, None
+
+
+def has_token(user, authorization):
+    return user["token"] is not None and authorization == f"Bearer {user['token']}"
 
 
 def handle_events(state, body):
@@ -422,16 +457,17 @@ HANDLERS = {
     "feedback": handle_feedback,
     "profile": handle_profile,
     "level": handle_level,
+    "token": handle_token,
     "mdd": handle_mdd,
     "number": handle_number,
 }
 
 
-def error_body(status, message):
+def error_body(error):
     # FastAPI validation errors carry an array here, which is why the client branches on status.
-    if status == 422:
-        return {"detail": [{"loc": ["body"], "msg": message, "type": "value_error"}]}
-    return {"detail": {"type": ERROR_TYPES.get(status, "ERROR"), "message": message}}
+    if error.status == 422:
+        return {"detail": [{"loc": ["body"], "msg": error.message, "type": "value_error"}]}
+    return {"detail": {"type": error.type, "message": error.message}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -474,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 status, payload = self.dispatch(route, body)
             except ApiError as error:
-                status, payload = error.status, error_body(error.status, error.message)
+                status, payload = error.status, error_body(error)
             self.reply(status, payload)
 
     do_PATCH = do_DELETE = do_POST
@@ -490,8 +526,9 @@ class Handler(BaseHTTPRequestHandler):
         content_type = self.headers.get("Content-Type", "")
         fields, files = parse_body(content_type, body)
 
-        if route == "delete":
-            return handle_delete(self.state, fields, files, self.headers.get("X-Delete-Key", ""))
+        if route in ("delete", "confirm"):
+            handler = handle_delete if route == "delete" else handle_confirm
+            return handler(self.state, fields, self.headers.get("Authorization", ""))
         return HANDLERS[route](self.state, fields, files)
 
     def reply(self, status, payload):
@@ -513,9 +550,9 @@ def make_server(host, port, state):
 
 
 def secret_lines(base_url):
-    lines = [f'public const string {constant} = "{base_url}{path}";' for _, path, constant in ROUTES.values()]
-    lines.append(f'public const string SERVER_DELETE_KEY = "{DELETE_KEY}";')
-    return "\n".join(lines)
+    return "\n".join(
+        f'public const string {constant} = "{base_url}{path}";' for _, path, constant in ROUTES.values() if constant
+    )
 
 
 def parse_args():

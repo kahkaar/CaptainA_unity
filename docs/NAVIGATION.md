@@ -302,12 +302,16 @@ After a failure, read `LastError` in the callback. These classes support `Networ
 | `AssessmentResult`   | `Networking` | The ASA server's scores and labels                                                           |
 | `ProfileResult`      | `Networking` | The level and the comparison with other learners                                             |
 | `BackgroundFormData` | `Networking` | The background form's answers                                                                |
-| `ASAUser`            | `Storage`    | The user's guid, consent and progress on this device                                         |
+| `ASAUser`            | `Storage`    | The user's guid, token, consent and progress on this device                                  |
 | `PendingDeletion`    | `Storage`    | A deletion to retry at launch until the server confirms it                                   |
 | `SurveyTrigger`      | `Storage`    | Counts recordings and graded flashcards, and raises `Due` when it is time to show the survey |
 
 - **Results:** read `Pronunciation`, `Assessment` or `Profile` from the callback. `Profile` is null
   until it is fetched, and again after a level change or a deletion, so an old one is never shown.
+- **Token:** the server gives each user a token, which is what allows the app to delete them.
+  `NetworkManager` stores it after onboarding and confirms it. At every launch it finishes whatever
+  is missing, and requests a token for users from before tokens existed. Nothing waits for this, and
+  a failure is only logged.
 - **Localized errors:** `ServerNotices.Show(label, LastError)` picks the message for a
   `ServerError`, using table entries defined in code.
 - **Surveys:** `SurveyTrigger.Due` fires when a recording or a graded flashcard reaches the survey threshold,

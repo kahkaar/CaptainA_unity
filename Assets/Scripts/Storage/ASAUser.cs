@@ -12,6 +12,8 @@ namespace SaySuomi.Storage
         public const int NoAssessment = -1;
 
         private const string GuidKey = "UserGuid";
+        private const string TokenKey = "UserToken";
+        private const string TokenConfirmedKey = "UserTokenConfirmed";
         private const string AppVersionKey = "AppVersion";
         private const string ConsentGivenKey = "ConsentGiven";
         private const string ConsentTimestampKey = "ConsentTimestamp";
@@ -58,6 +60,18 @@ namespace SaySuomi.Storage
             TasksSent - PlayerPrefs.GetInt(OverallFeedbackAskedAtKey)
             >= TasksBetweenOverallFeedback;
 
+        /// <summary>
+        /// Proves to the server that a request comes from this user. Never show or log it. Empty
+        /// until the server has issued one.
+        /// </summary>
+        internal static string Token => PlayerPrefs.GetString(TokenKey);
+
+        /// <summary>
+        /// True once the server knows that this device has the token. Until then the server can
+        /// still replace it.
+        /// </summary>
+        internal static bool IsTokenConfirmed => PlayerPrefs.GetInt(TokenConfirmedKey) == 1;
+
         internal static string AppVersion => PlayerPrefs.GetString(AppVersionKey);
 
         internal static int ConsentGiven => PlayerPrefs.GetInt(ConsentGivenKey);
@@ -98,6 +112,8 @@ namespace SaySuomi.Storage
             UserEvents.Forget();
 
             PlayerPrefs.DeleteKey(GuidKey);
+            PlayerPrefs.DeleteKey(TokenKey);
+            PlayerPrefs.DeleteKey(TokenConfirmedKey);
             PlayerPrefs.DeleteKey(AppVersionKey);
             PlayerPrefs.DeleteKey(ConsentGivenKey);
             PlayerPrefs.DeleteKey(ConsentTimestampKey);
@@ -132,6 +148,29 @@ namespace SaySuomi.Storage
             PlayerPrefs.Save();
 
             Log.Info("Onboarding", "Created a new guid " + Guid);
+        }
+
+        /// <summary>Stores a new token, which still has to be confirmed.</summary>
+        internal static void SaveToken(string token)
+        {
+            PlayerPrefs.SetString(TokenKey, token);
+            PlayerPrefs.DeleteKey(TokenConfirmedKey);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>Records that the server has confirmed the token.</summary>
+        internal static void MarkTokenConfirmed()
+        {
+            PlayerPrefs.SetInt(TokenConfirmedKey, 1);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>Removes a token the server does not accept, so that a new one is requested.</summary>
+        internal static void ForgetToken()
+        {
+            PlayerPrefs.DeleteKey(TokenKey);
+            PlayerPrefs.DeleteKey(TokenConfirmedKey);
+            PlayerPrefs.Save();
         }
 
         /// <summary>Counts a recording the server has accepted.</summary>

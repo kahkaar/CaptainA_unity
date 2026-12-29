@@ -18,7 +18,9 @@ namespace SaySuomi.Managers
     public class NetworkManager : MonoBehaviour
     {
         private const long Conflict = 409;
-        private const long Forbidden = 403;
+        private const string UserNotFound = "USER_NOT_FOUND";
+        private const string InvalidToken = "INVALID_TOKEN";
+        private const string TokenAlreadyConfirmed = "TOKEN_ALREADY_CONFIRMED";
 
         private const int MaxCreateAttempts = 3;
 
@@ -57,6 +59,7 @@ namespace SaySuomi.Managers
         private void Start()
         {
             RetryPendingDeletion();
+            StartCoroutine(EnsureToken());
         }
 
         public static NetworkManager GetManager()
@@ -79,7 +82,16 @@ namespace SaySuomi.Managers
 
                 if (request.responseCode != Conflict)
                 {
-                    onDone?.Invoke(CheckReply(request));
+                    bool isCreated = CheckReply(request, hidesBody: true);
+                    if (isCreated && ReadToken(request) is { } token)
+                    {
+                        ASAUser.SaveToken(token);
+                    }
+
+                    onDone?.Invoke(isCreated);
+
+                    // On this object, because the caller's may be disabled at any time.
+                    StartCoroutine(EnsureToken());
                     yield break;
                 }
 
@@ -122,8 +134,8 @@ namespace SaySuomi.Managers
             }
             else
             {
-                // Saved first, because clearing the user removes the only other copy of the guid.
-                PendingDeletion.Save(guid);
+                // Saved first, because clearing the user removes the only other copies.
+                PendingDeletion.Save(guid, ASAUser.Token);
                 yield return DeleteOnServer(guid, confirmed => deleted = confirmed);
             }
 
@@ -285,31 +297,149 @@ namespace SaySuomi.Managers
             StartCoroutine(DeleteOnServer(guid, null));
         }
 
+        // Sends the deletion held in PendingDeletion, which also has the token.
         private IEnumerator DeleteOnServer(string guid, Action<bool> onDone)
         {
-            using UnityWebRequest request = ServerRequests.DeleteUser(guid);
-            yield return request.SendWebRequest();
+            ServerError error = null;
 
-            bool deleted = CheckReply(request);
+            if (string.IsNullOrEmpty(PendingDeletion.Token))
+            {
+                yield return IssueToken(
+                    guid,
+                    (token, issueError) =>
+                    {
+                        error = issueError;
+                        if (token != null)
+                        {
+                            PendingDeletion.SaveToken(token);
+                        }
+                    }
+                );
+            }
+
+            if (error == null)
+            {
+                using UnityWebRequest request = ServerRequests.DeleteUser(
+                    guid,
+                    PendingDeletion.Token
+                );
+                yield return request.SendWebRequest();
+
+                error = CheckReply(request) ? null : LastError;
+            }
+
+            // An unknown user has nothing left to delete. A bare 404 is a server without tokens.
+            bool deleted = error == null || error.Type == UserNotFound;
+
             if (deleted)
             {
                 PendingDeletion.Clear();
             }
-            else if (request.responseCode == Forbidden)
-            {
-                PendingDeletion.RecordRejectedKey();
-            }
             else
             {
-                Log.Error("Deletion", "DELETION FAILED. It is retried at the next launch.");
-                Log.Info("Deletion", "Failed for guid " + guid);
+                LastError = error;
+
+                // Already confirmed means that this device no longer has the user's token. The type
+                // is checked, not the status, because a proxy can also answer 403.
+                if (error.Type is InvalidToken or TokenAlreadyConfirmed)
+                {
+                    PendingDeletion.RecordRejection();
+                }
+                else
+                {
+                    Log.Error("Deletion", "DELETION FAILED. It is retried at the next launch.");
+                    Log.Info("Deletion", "Failed for guid " + guid);
+                }
             }
 
             onDone?.Invoke(deleted);
         }
 
-        // The body is Info only, because it can repeat what was sent, such as the guid.
-        private static void LogReply(UnityWebRequest request)
+        // Gets the user a token if they have none, and confirms it. It runs at every launch and
+        // after onboarding, so a failure is only logged, and LastError is left to the screens.
+        private IEnumerator EnsureToken()
+        {
+            if (!ASAUser.IsOnboarded || ASAUser.IsTokenConfirmed)
+            {
+                yield break;
+            }
+
+            string guid = ASAUser.Guid;
+
+            if (string.IsNullOrEmpty(ASAUser.Token))
+            {
+                string issued = null;
+                yield return IssueToken(guid, (newToken, _) => issued = newToken);
+
+                // The user can delete their account while this waits.
+                if (issued == null || ASAUser.Guid != guid)
+                {
+                    yield break;
+                }
+
+                // A deletion that started meanwhile requests its own token, which the server would
+                // refuse once this one is confirmed.
+                if (PendingDeletion.Guid == guid)
+                {
+                    yield break;
+                }
+
+                // Saved before it is confirmed, because a confirmed token cannot be replaced.
+                ASAUser.SaveToken(issued);
+            }
+
+            string token = ASAUser.Token;
+            using UnityWebRequest request = ServerRequests.ConfirmToken(guid, token);
+            yield return request.SendWebRequest();
+            LogReply(request);
+
+            if (ASAUser.Guid != guid || ASAUser.Token != token)
+            {
+                yield break;
+            }
+
+            if (request.result == UnityWebRequest.Result.Success)
+            {
+                ASAUser.MarkTokenConfirmed();
+            }
+            else if (ServerError.From(request).Type == InvalidToken)
+            {
+                ASAUser.ForgetToken();
+            }
+        }
+
+        // Calls onDone with either a token or an error, and null for the other.
+        private static IEnumerator IssueToken(string guid, Action<string, ServerError> onDone)
+        {
+            using UnityWebRequest request = ServerRequests.IssueToken(guid);
+            yield return request.SendWebRequest();
+            LogReply(request, hidesBody: true);
+
+            string token =
+                request.result == UnityWebRequest.Result.Success ? ReadToken(request) : null;
+            onDone(token, token == null ? ServerError.From(request) : null);
+        }
+
+        // Returns null if there is no token, as from a server that does not use them.
+        private static string ReadToken(UnityWebRequest request)
+        {
+            try
+            {
+                string token = JsonUtility
+                    .FromJson<TokenResult>(request.downloadHandler.text)
+                    ?.token;
+                return string.IsNullOrEmpty(token) ? null : token;
+            }
+            catch (ArgumentException)
+            {
+                // Not JSON.
+                return null;
+            }
+        }
+
+        // The body is Info only, because it can repeat what was sent, such as the guid. A body with
+        // a token is never logged.
+        private static void LogReply(UnityWebRequest request, bool hidesBody = false)
         {
             string status = $"{request.url} -> {request.responseCode}";
 
@@ -318,13 +448,17 @@ namespace SaySuomi.Managers
                 Log.Error(nameof(NetworkManager), $"{status} | {request.error}");
             }
 
-            Log.Info(nameof(NetworkManager), $"{status} | {request.downloadHandler.text}");
+            string body =
+                hidesBody && request.result == UnityWebRequest.Result.Success
+                    ? "(hidden)"
+                    : request.downloadHandler.text;
+            Log.Info(nameof(NetworkManager), $"{status} | {body}");
         }
 
         // Logs an ASA server reply and returns whether it succeeded. Sets LastError if not.
-        private bool CheckReply(UnityWebRequest request)
+        private bool CheckReply(UnityWebRequest request, bool hidesBody = false)
         {
-            LogReply(request);
+            LogReply(request, hidesBody);
 
             if (request.result == UnityWebRequest.Result.Success)
             {
@@ -389,6 +523,12 @@ namespace SaySuomi.Managers
 
             Pronunciation = JsonUtility.FromJson<ASRResult>(body);
             return true;
+        }
+
+        [Serializable]
+        private class TokenResult
+        {
+            public string token;
         }
     }
 }

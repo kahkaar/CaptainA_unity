@@ -15,6 +15,9 @@ namespace SaySuomi.Networking
     {
         private const string Patch = "PATCH";
 
+        // Both live under /users, so they need no URL of their own in Secret.cs.
+        private const string TokenUrl = Secret.DATA_DEL_REQUEST_URL + "/token";
+
         public static UnityWebRequest CreateUser(BackgroundFormData form)
         {
             // The server also accepts moved_to_finland and finnish_learning_duration, but the app
@@ -37,17 +40,27 @@ namespace SaySuomi.Networking
             return Json(Secret.ASA_CONSENT_URL, UnityWebRequest.kHttpVerbPOST, body);
         }
 
-        public static UnityWebRequest DeleteUser(string guid)
+        public static UnityWebRequest DeleteUser(string guid, string token)
         {
-            JsonWriter body = new JsonWriter().BeginObject().String("guid", guid).EndObject();
-
-            UnityWebRequest request = Json(
-                Secret.DATA_DEL_REQUEST_URL,
-                UnityWebRequest.kHttpVerbDELETE,
-                body
+            return WithToken(
+                Json(Secret.DATA_DEL_REQUEST_URL, UnityWebRequest.kHttpVerbDELETE, OnlyGuid(guid)),
+                token
             );
-            request.SetRequestHeader("X-Delete-Key", Secret.SERVER_DELETE_KEY);
-            return request;
+        }
+
+        /// <summary>Asks for a token. The server refuses once the user has confirmed one.</summary>
+        public static UnityWebRequest IssueToken(string guid)
+        {
+            return Json(TokenUrl, UnityWebRequest.kHttpVerbPOST, OnlyGuid(guid));
+        }
+
+        /// <summary>Tells the server that this device has stored the token.</summary>
+        public static UnityWebRequest ConfirmToken(string guid, string token)
+        {
+            return WithToken(
+                Json(TokenUrl + "/confirm", UnityWebRequest.kHttpVerbPOST, OnlyGuid(guid)),
+                token
+            );
         }
 
         public static UnityWebRequest FetchProfile()
@@ -130,6 +143,17 @@ namespace SaySuomi.Networking
         private static bool IsAboutRecording(string feedbackType)
         {
             return feedbackType is "self_assessment" or "result_accuracy" or "result_understanding";
+        }
+
+        private static JsonWriter OnlyGuid(string guid)
+        {
+            return new JsonWriter().BeginObject().String("guid", guid).EndObject();
+        }
+
+        private static UnityWebRequest WithToken(UnityWebRequest request, string token)
+        {
+            request.SetRequestHeader("Authorization", "Bearer " + token);
+            return request;
         }
 
         private static WWWForm Recording(byte[] wav, string fileName)

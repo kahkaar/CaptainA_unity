@@ -72,7 +72,7 @@ set to fail. Use `delay=0` to turn it off.
 To stop the server, open <http://127.0.0.1:8765/__fake/stop>.
 
 Route names for `fail` are `assess`, `onboarding`, `feedback`, `profile`, `level`, `events`,
-`delete`, `mdd` and `number`.
+`delete`, `token`, `confirm`, `mdd` and `number`.
 
 The app chooses its error message from the status code, so these are worth trying with
 `fail`: `403`, `404`, `413`, `422`, `503`, and `400` or `500` for the server's own wording.
@@ -83,14 +83,18 @@ To test **no connection**, stop the server.
 | Method and path                     | `Secret.cs` constant    | Response                                                       |
 | ----------------------------------- | ----------------------- | -------------------------------------------------------------- |
 | `POST /api/v1/speech/assess`        | `ASA_URL`               | Scores and labels set by the task, covering A1, A2, A2+ and B1 |
-| `POST /api/v1/onboarding`           | `ASA_CONSENT_URL`       | Creates the user, or 409 if the guid has already onboarded     |
+| `POST /api/v1/onboarding`           | `ASA_CONSENT_URL`       | Creates the user and a token, or 409 if already onboarded      |
 | `POST /api/v1/feedback`             | `USER_ASA_FEEDBACK_URL` | Stored, or 422 if `assessment_id` is wrongly sent or missing   |
 | `POST /api/v1/analytics/comparison` | `ASA_PROFILE_URL`       | Profile stats, depending on `profile`                          |
 | `PATCH /api/v1/users/level`         | `ASA_SET_LEVEL_URL`     | Stores the level, which the profile then uses                  |
 | `POST /api/v1/events`               | `ASA_EVENTS_URL`        | Counts the batch, 400 if malformed, or 422 over 200 events     |
-| `DELETE /api/v1/users`              | `DATA_DEL_REQUEST_URL`  | 204, or 403 if `X-Delete-Key` is wrong                         |
+| `DELETE /api/v1/users`              | `DATA_DEL_REQUEST_URL`  | 204, or 403 if the user's token is wrong                       |
+| `POST /api/v1/users/token`          | None, see below         | A new token, or 409 once one is confirmed                      |
+| `POST /api/v1/users/token/confirm`  | None, see below         | 204, or 403 if the user's token is wrong                       |
 | `POST /asr_unity`                   | `AUDIO_URL`             | One score per character, with one mistake                      |
 | `POST /asr_number`                  | `NUMBER_AUDIO_URL`      | The same, for the number                                       |
+
+The app adds `/token` and `/token/confirm` to `DATA_DEL_REQUEST_URL`.
 
 Recordings are sent as multipart forms, and everything else as JSON. The server also accepts form
 fields in place of JSON, because the old UI still sends them.
