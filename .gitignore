@@ -96,3 +96,7 @@ docs/TO_BACKEND.md
 *.temp
 tmp/
 temp/
+
+# Backup files and directories
+*.bak
+bak/
