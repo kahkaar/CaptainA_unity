@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 // Android asset studio
@@ -52,7 +51,7 @@ namespace SaySuomi.Utils
         // These are Canvas units, not points or dp. They only make sense against the
         // CanvasScaler reference resolution, which is 900 x 1600 with ScreenMatchMode
         // MatchWidthOrHeight. If that reference ever changes, every one of these changes with
-        // it. Counted across MainScene, existing text sits at 28-44 with 32 by far the most
+        // it. Counted across the app, existing text sits at 28-44 with 32 by far the most
         // common, so anything in the teens or low twenties is half-scale and will look wrong.
         //
         // The same factor applies to geometry: against this reference a comfortable tap
@@ -244,7 +243,6 @@ namespace SaySuomi.Utils
 
         // ==================== RESOURCES PATH ====================
         public const string PHONE_HELP_PATH = "ScriptableObjects/PhonemeHelpers/";
-        public const string WORD_LIST_PATH = "ScriptableObjects/Words/";
         public const string AUDIO_AI_PATH = "AudioAI/";
         public const string AUDIO_NATURAL_PATH = "AudioNatural/";
         public const string ILLUSTRATIONS_PATH = "Illustrations/";
@@ -315,7 +313,7 @@ namespace SaySuomi.Utils
         // Highest announcement this user has acknowledged for the Advanced tab, written when
         // they open it. Deliberately not PREF_INS_ADVANCE: that one is already set to 1 for
         // everyone who has ever opened the tab - the exact people a new feature needs to reach
-        // - and PopUpManager.FinnishPanel writes 1 back into it every time the instruction
+        // - and InstructionModal writes 1 back into it every time the instruction
         // modal closes, which would undo anything stored here.
         public const string PREF_SEEN_ADVANCED = "pref_seen_advanced";
 
@@ -325,17 +323,6 @@ namespace SaySuomi.Utils
         // =======================================================
 
         // ===================== FLASH CARD CONST =====================
-
-        // Create a const dictionary for the flashcard deck
-        public static readonly Dictionary<string, string> FLASH_CARD_DICT = new Dictionary<
-            string,
-            string
-        >
-        {
-            { "FlashCard_OS_FIN_ENG", "FI-EN_OmaSuomi_1_CaptainA" },
-            { "FlashCard_OS_ENG_FIN", "EN-FI_OmaSuomi_1_CaptainA" },
-            { "FlashCard_HA_FIN_FIN", "FI-FI_HA_Hagaga" },
-        };
 
         // Folder contains flashcard decks in Resources folder
         public const string FLASH_CARDS_PATH = "Flashcards/";

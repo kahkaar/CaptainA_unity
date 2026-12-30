@@ -6,7 +6,7 @@ namespace SaySuomi.Navigation
     public static class ButtonWiring
     {
         /// <summary>
-        /// Makes a handler the only thing a button does. Unlike ButtonUtils.Rewire this also
+        /// Makes a handler the only thing a button does. Unlike RemoveAllListeners alone, this also
         /// switches off Inspector OnClick entries, so a migrated button cannot fire twice and
         /// its entries do not have to be cleared by hand.
         /// </summary>

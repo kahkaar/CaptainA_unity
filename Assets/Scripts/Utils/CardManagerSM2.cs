@@ -23,9 +23,6 @@ namespace SaySuomi.Utils
 
         public CardManagerSM2(string _flashCardFileName)
         {
-            /*
-            *   FlashCard info update is done in CardDeckPanel
-            */
             // Log.Info(nameof(CardManagerSM2), _flashCardFileName);
             flashCardFileName = _flashCardFileName;
             flashCard = SaveData.LoadFlashCard(flashCardFileName);

@@ -75,8 +75,8 @@ namespace SaySuomi.Managers
 
                 Toggle chosen = toggle;
 
-                // Panels wire in OnEnable, which runs on every reopen, so clear first. Same
-                // reason as ButtonUtils.Rewire.
+                // Panels wire in OnEnable, which runs on every reopen, so clear first.
+                // Otherwise one answer would be sent several times.
                 chosen.onValueChanged.RemoveAllListeners();
                 chosen.onValueChanged.AddListener(isOn =>
                 {
