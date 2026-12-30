@@ -164,7 +164,7 @@ After a kill or crash:
   (`Dismissible` false) stays open, because `SelectTab` does not close those. Nothing is recorded
   from then until the learner next opens the task list or profile.
 - **Language:** the `LanguageDropdown` prefab uses `Assets/Scripts/Utils/LanguageDropdown.cs`,
-  shared with the old UI, which calls `LanguagePicked`.
+  which calls `LanguagePicked`.
 
 ## Open questions
 

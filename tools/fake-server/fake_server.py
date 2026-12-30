@@ -192,7 +192,7 @@ def parse_json(body):
 
 
 def parse_body(content_type, body):
-    """Reads either format. The app sends JSON, except for recordings. The Legacy UI sends forms."""
+    """Reads either format. The app sends recordings as forms, and everything else as JSON."""
     if "application/json" in content_type:
         return parse_json(body), {}
     return parse_form(content_type, body)

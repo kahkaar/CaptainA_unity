@@ -257,11 +257,8 @@ Leave tab roots other than Home inactive in the scene. `Navigator` runs after sc
 objects are enabled, so an active root's `OnEnable` would already have run. For Advanced and
 Profile, that would try to open their modals before `Navigator` exists.
 
-The old `PopUpManager` must not be in the scene, because its `Start` would hide the instruction
-modal while it is open.
-
 That launch hook runs in every scene. If a scene has no `AppScreen`, `Navigator` removes
-itself and does nothing, so scenes using the old panels are unaffected.
+itself and does nothing.
 
 ## Opening modals from `OnEnable`
 

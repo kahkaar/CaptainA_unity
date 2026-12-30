@@ -91,11 +91,7 @@ prefab reaches every screen:
 | `PhonemeScoreCard` | `Cards`      | One sound and its average score, in Progress                                                  |
 
 `SecondaryButton`, `DangerButton` and `TaskButton` are variants of `PrimaryButton`, so its shape
-and text size are changed in one place. `MainScene` uses `LanguageDropdown` too, so a change to
-it also changes the old UI. `ListItemPanel` and `ListDetailPanel` are only used by the old UI.
-
-`Assets/Prefabs/Legacy` holds the prefabs that the new UI does not use. Delete it together with
-`MainScene`.
+and text size are changed in one place.
 
 ### Text and colours
 

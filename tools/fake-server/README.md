@@ -97,7 +97,7 @@ To test **no connection**, stop the server.
 The app adds `/token` and `/token/confirm` to `DATA_DEL_REQUEST_URL`.
 
 Recordings are sent as multipart forms, and everything else as JSON. The server also accepts form
-fields in place of JSON, because the old UI still sends them.
+fields in place of JSON, although the app no longer sends them.
 
 It does not score or save audio. Results depend only on the task or text sent, so they are
 repeatable. `GPT_TTS` calls OpenAI directly and is not covered.

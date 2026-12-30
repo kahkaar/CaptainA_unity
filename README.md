@@ -64,7 +64,6 @@ All authors contributed equally.
 - [Scene hierarchy](docs/HIERARCHY.md)
 - [ASA user behaviour events (client)](docs/USER_BEHAVIOUR.md)
 - [Fake server](tools/fake-server/README.md)
-- [Navigation migration](docs/MIGRATION.md) (temporary)
 
 **Background and history**
 

@@ -34,7 +34,6 @@ the relevant area of the application:
 | `UserBehaviour` | `SaySuomi.UserBehaviour` | The events that record how the app is used                                     |
 | `Utils`         | `SaySuomi.Utils`         | `Const`, `Secret`, saved data and general helpers                              |
 | `Editor`        | `SaySuomi.EditorTools`   | Tools that run only in the Unity Editor                                        |
-| `Legacy`        | `SaySuomi.Legacy`        | Scripts that only the old UI uses. Nothing new goes here.                      |
 
 `SaySuomi.Editor` is avoided because that namespace would hide
 [`UnityEditor.Editor`](https://docs.unity3d.com/6000.5/Documentation/ScriptReference/Editor.html).
